@@ -1,66 +1,63 @@
 # ⚙️ Modül 2: Sensörler, Mikrodenetleyiciler ve Veri İşleme
 
-Bu modül, Modül 1'de öğrendiğimiz güvenlik kurallarının **gerçek gömülü yazılım ve sensör verileri** üzerinde nasıl hayata geçirildiğini ele alır. Mikrodenetleyici yazılım temellerini, analog/dijital sensör okumayı, gürültü filtrelemeyi ve fail-safe veri doğrulamayı kapsar.
+Bu modül, Modül 1'de öğrendiğimiz güvenlik mantığını **gerçek sensör verisi ve mikrodenetleyici yazılımıyla** birleştirir. Kartımızın (**STM32F446ZE**) temel özelliklerini, analog/dijital sensör okumayı, gürültü filtrelemeyi ve kablo kopması tespitini kapsar.
 
 ---
 
 ## 🎯 Vizyon ve Amaç
-Aracımızdaki `Front Pedal STM32` (Makersan APPS1/2, Fren Basınç Sensörü, Ön Tekerlek Hız Sensörü) ve `Rear Aux STM32` (Arka Tekerlek Hız Sensörü, Sıcaklık Sensörleri, LV Batarya) düğümleri sürekli olarak gerçek dünyadan ham veri okur. Ancak ham sensör verileri gürültülüdür ve kablo kopması/kısa devre gibi hatalara açıktır.
+Yarış aracındaki pedal, fren basıncı, tekerlek hızı ve sıcaklık sensörlerinden gelen ham veriler elektriksel gürültü içerir ve doğrudan kullanılmaya uygun değildir. Ayrıca bir sensör kablosu koptuğunda yazılımın bunu hemen fark etmesi gerekir.
 
 Bu modüldeki amacımız:
-1. Mikrodenetleyici yazılım mimarisini (Timer, Interrupt, ADC, Polling vs. Non-blocking döngü) kavramak.
-2. Ham analog ve darbe (pulse) sinyallerini fiziksel birimlere dönüştürüp dijital filtrelerle kararlı hale getirmek.
-3. Sensör arızalarını (`0.5V–4.5V` çalışma bandı dışı, ani sıçrama, sıfır hız zaman aşımı) yazılımda güvenilir biçimde yakalamak.
+1. Mikrodenetleyici yazılım temellerini (Zamanlayıcı, Kesme, ADC ve bloklamayan kod yazma) öğrenmek.
+2. Ham sensör değerini anlamlı fiziksel birime (voltaj, yüzde, hız, sıcaklık) çevirip dijital filtrelerle kararlı hale getirmek.
+3. Sensör kopması veya kısa devre durumlarını yazılımda güvenli biçimde yakalamak.
 
 ---
 
 ## 📚 1. Sunum Görevi: Sensörler ve Mikrodenetleyici Yazılım Temelleri
 
-Aşağıdaki başlıkları gömülü yazılım perspektifiyle araştırarak profesyonel bir sunum (PDF) hazırlayın:
+Aşağıdaki başlıkları araştırarak anlaşılır bir sunum (PDF) hazırlayın:
 
-1. **Mikrodenetleyici (MCU) Yazılım Temelleri:**
-   * MCU ile mikroişlemci arasındaki temel fark nedir? Takımımızda neden **STM32** tabanlı dağıtık düğümler kullanıyoruz?
-   * Clock hızı, Register, **Interrupt (Kesme)** ve **Timer** kavramları yazılımda ne işe yarar?
-   * `HAL_Delay()` / `delay()` (blocking) ile `HAL_GetTick()` / donanımsal Timer tabanlı (non-blocking) zamanlama arasındaki fark nedir? Yarış aracında `HAL_Delay()` neden tehlikelidir?
-2. **ADC (Analog-to-Digital Converter) ve Gerçek Sensör Bandı:**
-   * **STM32F446ZE** üzerinde ADC çözünürlüğü (**12-bit: `0–4095`**), referans voltajı ($V_{ref} = 3.3\text{V}$), örnekleme zamanı (sampling time) ve **ADC + DMA** sürekli okuma mantığı ne anlama gelir?
-   * Ham ADC sayısının voltaj ve fiziksel birime (örn. pedal yüzdesi `%0–100`, fren basıncı `bar`) dönüştürülmesi.
-   * **SCS Bağlantısı (`0.5V–4.5V` → 3.3V Ölçekleme — `T 11.8.6`, `T 11.9.2`):** Makersan gaz pedalı (APPS) ve fren basınç sensörleri neden `0V–5V` yerine `0.5V–4.5V` aralığında çalıştırılır? STM32F446ZE ADC pinleri **maksimum 3.3V** kabul ettiği için `5V` sensör sinyalinin gerilim bölücüyle `0.33V–2.97V` bandına çekilmesi ve yazılımın açık devre / GND kısa devre / besleme kısa devresini nasıl ayırt ettiği.
-3. **Dijital Giriş/Çıkış (GPIO), PWM ve Hız Sensörleri:**
-   * Yazılımsal Pull-up / Pull-down yapılandırması ve *floating pin* riski.
-   * **Tekerlek Hız Sensörleri (Darbe / Frekans Okuma):** Hall Effect veya indüktif hız sensöründen gelen darbeler **Timer Input Capture** veya **External Interrupt (EXTI)** ile nasıl okunur? Darbe periyodundan RPM ve km/h nasıl hesaplanır? Araç durduğunda (darbe gelmediğinde) hızın son değerde donmaması için timeout nasıl kurulur?
-   * **PWM Çıkışı:** Duty cycle ve frekans kavramları (örn. soğutma fanı/pompası sürmek için).
-4. **Sıcaklık ve Voltaj Dönüşümleri (Yazılım Tarafı):**
-   * **NTC Sıcaklık Sensörü:** Doğrusal olmayan NTC verisi yazılımda **Lookup Table (LUT)** veya **Steinhart-Hart** formülüyle nasıl sıcaklığa çevrilir?
-   * **LV Batarya İzleme (`T 11.7.7` notu):** Gerilim bölücüden okunan ADC değerinin yazılımda gerçek batarya voltajına ölçeklenmesi, kalibrasyonu ve LiFePO4 dışındaki lityum LV bataryalarda zorunlu voltaj (`500 ms`) / sıcaklık (`60 °C`, `1 s`) izleme mantığı.
-5. **Dijital Sinyal Filtreleme:**
-   * Ham ADC verisi neden doğrudan tork veya gösterge hesabına verilmez?
-   * Yazılımsal filtre algoritmalarının karşılaştırması: **Hareketli Ortalama (Moving Average)**, **Üstel Hareketli Ortalama (EMA / Dijital LPF)** ve **Medyan Filtre** — gecikme (latency) ile kararlılık dengesi nasıl kurulur?
+1. **Mikrodenetleyici (MCU) Temelleri:**
+   * Mikrodenetleyici nedir, bilgisayardaki işlemciden (CPU) farkı nedir?
+   * Saat hızı (Clock), **Kesme (Interrupt)** ve **Zamanlayıcı (Timer)** yazılımda ne işe yarar?
+   * `HAL_Delay()` / `delay()` ile programı durdurmak yerine neden **bloklamayan (non-blocking)** zamanlama (`HAL_GetTick()` / Timer) kullanırız?
+2. **Analog Sensör Okuma (ADC) ve Kablo Kopması Tespiti:**
+   * ADC nedir? **STM32F446ZE**'nin **12-bit ADC (`0–4095`)** çözünürlüğü ve **3.3 V** çalışma voltajı ne anlama gelir?
+   * Ham ADC sayısı yazılımda nasıl voltaja ve `%0–100` pedal/basınç değerine çevrilir?
+   * **Güvenlik Bandı (`T 11.8.6`, `T 11.9.2`):** Gaz pedalı ve fren sensörleri neden tam `0V` ile besleme voltajı arasında değil de alt ve üstten küçük bir pay bırakılarak (örneğin 5V sistemde `0.5V–4.5V`, 3.3V sistemde `0.33V–2.97V`) çalıştırılır? Yazılım kablo kopması ile kısa devreyi bu sayede nasıl anlar?
+3. **Dijital Pinler (GPIO), PWM ve Tekerlek Hızı:**
+   * Pull-up / Pull-down direnci nedir, boşta bırakılan (floating) pin neden sorun çıkarır?
+   * **Tekerlek Hız Sensörü:** Dönen tekerlekten gelen darbeler (pulse) sayılarak RPM ve `km/h` nasıl hesaplanır? Araç durduğunda (yeni darbe gelmediğinde) hızın ekranda donmaması için ne yapılır?
+   * **PWM:** Dijital bir pinle fan veya pompa hızı nasıl kontrol edilir?
+4. **Sıcaklık ve Batarya Voltajı Okuma:**
+   * **NTC Sıcaklık Sensörü:** Direnci sıcaklıkla doğrusal değişmeyen bir NTC'nin değeri yazılımda nasıl sıcaklığa (`°C`) çevrilir? (Tablo / Lookup Table mantığı).
+   * **LV Batarya Voltajı (`T 11.7.7`):** Yüksek voltajı kartın okuyabileceği `3.3 V` sınırına indirdikten sonra yazılımda gerçek voltaja nasıl geri ölçekleriz?
+5. **Gürültü ve Dijital Filtreleme:**
+   * Ham ADC verisi neden dalgalı gelir?
+   * **Hareketli Ortalama (Moving Average)**, **Üstel Filtre (EMA)** ve **Medyan Filtre** nasıl çalışır? Fazla filtreleme yaparsak sistem neden yavaşlar (gecikme / latency)?
 
 ---
 
-## 🛠️ 2. Proje Çalışması: Sensör Okuma, Filtreleme ve Fail-Safe
+## 🛠️ 2. Proje Çalışması: Sensör Okuma, Filtreleme ve Hata Tespiti
 
-Teorik bilgileri tercihen takım kartımız **STM32F446ZE (NUCLEO-F446ZE + STM32CubeIDE / HAL C)** üzerinde uygulayın *(evde kartı olmayan üyeler başlangıç prototipini Wokwi / C simülasyonunda geliştirip atölyede STM32F446ZE'ye aktarabilir)*:
+Uygulamayı tercihen takım kartımız **STM32F446ZE (NUCLEO-F446ZE + STM32CubeIDE)** üzerinde yapın *(evde kartı olmayan üyeler başlangıç prototipini Wokwi / C simülasyonunda geliştirip atölyede karta aktarabilir)*:
 
-> ⚡ **Donanım Güvenliği Uyarısı:** STM32F446ZE'nin ADC girişleri **3.3 V** ile çalışır (`Vref = 3.3V`, 12-bit `0–4095`). Potansiyometreyi mutlaka kartın **3.3V** ve **GND** pinlerine bağlayın; ADC pinine doğrudan 5V vermeyin!
+> ⚡ **Kart Güvenliği:** STM32F446ZE pinleri **3.3 V** ile çalışır. Potansiyometreyi mutlaka kartın **3.3V** ve **GND** pinlerine bağlayın; ADC pinine doğrudan **5V vermeyin**.
 
 ### Proje Adımları
-1. **Sensör Bağlantısı ve Non-Blocking Örnekleme:**
-   * Bir potansiyometreyi NUCLEO-F446ZE'nin `3.3V`–`GND` arasına ve bir ADC pinine (örn. `PA0 / ADC1_IN0`) bağlayın.
-   * Sensörü `HAL_Delay()` kullanmadan sabit aralıkla (örn. `10 ms` / `100 Hz` — `HAL_GetTick()`, donanımsal `TIM` kesmesi veya `ADC + DMA` ile) okuyun.
-2. **Gerçekçi Sensör Bandı (`0.33V–2.97V` @ 3.3V) ve SCS Hata Tespiti:**
-   * 12-bit ham ADC değerini (`0–4095`) önce voltaja (`V = raw * 3.3f / 4095.0f`) çevirin.
-   * `5V` sistemdeki `0.5V–4.5V` bandının `3.3V` karşılığı olan **`0.33V–2.97V`** aralığını geçerli çalışma bandı kabul edin.
-   * Alt/üst güvenlik marjı dışındaki değerleri (`< 0.16V` açık devre/GND kısa devre, `> 3.13V` besleme kısa devresi) hata olarak yakalayın ve ST-LINK Virtual COM Port (USART3) üzerinden `[ERROR] SCS Out of Range!` çıktısı verip güvenli çıkış (`0%`) üretin.
-   * Geçerli aralıktaki voltajı `%0–100` pedal veya basınç değerine haritalayın (clamping dahil).
-3. **Dijital Filtreleme:**
-   * Ham veri üzerine en az bir dijital filtre (**Moving Average** veya **EMA**) uygulayın.
-   * Mümkünse simüle edilmiş gürültü (küçük rastgele sapma veya ani tekil sıçrama) ekleyerek filtrenin etkisini test edin.
-4. **Gözlem ve Doğrulama:**
-   * ST-LINK VCP seri port (Serial Terminal / Plotter veya STM32CubeMonitor) üzerinden ham veri, filtrelenmiş veri ve hata durumunu eşzamanlı gözlemleyip kaydedin.
-5. **(Opsiyonel / Ek Görev — Tekerlek Hızı):**
-   * NUCLEO-F446ZE üzerindeki kullanıcı butonunu (`PC13` EXTI) veya harici kare dalgayı **Timer Input Capture (`TIMx_CHy`)** ile okuyup darbe periyodundan RPM hesaplayın; `500 ms` boyunca darbe gelmezse hızı otomatik `0 RPM` yapın.
+1. **Sensör Bağlantısı ve Düzenli Okuma:**
+   * Bir potansiyometreyi kartın `3.3V`–`GND` pinlerine ve bir ADC girişine (örn. `PA0`) bağlayın.
+   * Sensörü `HAL_Delay()` kullanmadan her `10 ms`'de bir (`100 Hz`) okuyun.
+2. **Voltaj Dönüşümü ve Kablo Kopması (SCS) Tespiti:**
+   * 12-bit ham ADC değerini (`0–4095`) voltaja çevirin (`V = raw * 3.3f / 4095.0f`).
+   * Geçerli çalışma bandını **`0.33V–2.97V`** kabul edin ve bunu `%0–100` pedal değerine çevirin.
+   * Değer **`< 0.16V`** (kablo kopması/GND kısa devre) veya **`> 3.13V`** (besleme kısa devresi) olursa seri porta `[ERROR] SCS Out of Range!` yazdırıp çıkışı güvenli değere (`0%`) çekin.
+3. **Filtreleme Uygulaması:**
+   * Ham veri üzerine **Moving Average** (ör. son 10 örnek) veya **EMA** filtresi uygulayın.
+   * Ham değer ile filtrelenmiş değeri seri portta yan yana yazdırıp farkı gözlemleyin.
+4. **(Opsiyonel / Ek Görev — Tekerlek Hızı):**
+   * Kart üzerindeki kullanıcı butonunu (`PC13`) veya bir darbe sinyalini kesme (Interrupt) ile okuyup basit bir RPM hesabı yapın; `500 ms` darbe gelmezse hızı `0` yapın.
 
 ---
 
@@ -74,7 +71,7 @@ Teorik bilgileri tercihen takım kartımız **STM32F446ZE (NUCLEO-F446ZE + STM32
 ### Beklenen Dosyalar
 1. `[Ad]-[Soyad]-Sensorler-Sunum.pdf` *(Sunum slaytları — maks. 10 MB)*
 2. `Sensor-Okuma-Filtreleme.c` *(veya `STM32-Projesi/` alt klasörü / `.cpp` / `.ino` kaynak kodu)*
-3. `Devre-Semasi.png` *(Wokwi / Tinkercad bağlantı görüntüsü veya şema)*
-4. `Test-Sonuclari-ve-Rapor.md` *(Ham vs. filtrelenmiş veri grafiği/ekran görüntüsü ve SCS hata testi kanıtı)*
+3. `Devre-Semasi.png` *(Bağlantı görüntüsü veya sade şema)*
+4. `Test-Sonuclari-ve-Rapor.md` *(Ham vs. filtrelenmiş veri çıktısı ve SCS hata testi kanıtı)*
 
 > ⚠️ **Hatırlatma:** Klasör ve dosya isimlerinde **BOŞLUK ve TÜRKÇE KARAKTER YASAKTIR**. Her kelimenin ilk harfi büyük olmalıdır (`PascalCase-Tireli`).
