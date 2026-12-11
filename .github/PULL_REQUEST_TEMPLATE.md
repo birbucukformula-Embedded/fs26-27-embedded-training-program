@@ -2,7 +2,7 @@
 
 - **Ad Soyad:**
 - **Modül:** (Örn: Modül 1 - Sensörler ve Veri İşleme)
-- **Kullanılan Platform:** (Örn: STM32 / Arduino / ESP32 / Wokwi / Python)
+- **Kullanılan Platform:** (Örn: STM32F446ZE / STM32CubeIDE / C / Python / Wokwi)
 
 ## Yapılan Çalışma Özeti
 
