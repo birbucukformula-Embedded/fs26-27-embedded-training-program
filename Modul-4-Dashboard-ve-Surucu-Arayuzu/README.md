@@ -1,77 +1,74 @@
-# 🖥️ Modül 4: Dashboard, Telemetri ve Sürücü Arayüzü
+# 🖥️ Modül 4: Dashboard ve Sürücü Arayüzü
 
-Bu modül, Formula Student yarış pilotunun kokpitte ihtiyaç duyduğu kritik telemetri bilgilerini gecikmesiz, ergonomik ve güvenli bir şekilde sunan sürücü arayüzü mimarisini kapsar.
-
-*Bu modül belgedeki **Görev 4 (Dashboard ve Sürücü Arayüzü)** araştırma sunumu ve **Proje 4 (Dashboard ve Telemetri)** uygulama çalışmasını kapsar.*
+Bu modül, aracımızdaki **`Kokpit Info STM32`** düğümünün sürücü arayüzü (HMI) yazılımını konu alır. Formula Student pilotunun kokpitte ihtiyaç duyduğu kritik bilgileri gecikmesiz, sade ve güvenli biçimde sunmayı ve haberleşme kesintisinde donmuş (stale) veri göstermemeyi öğretir.
 
 ---
 
 ## 🎯 Vizyon ve Amaç
-Yarış esnasında pilot yüzlerce beygirlik bir gücü kontrol ederken karmaşık veya yanıltıcı bilgilerle boğuşamaz. Gösterge panelinin (Dashboard) tasarımı pilot ergonomisini doğrudan etkiler. Ayrıca bir kablo koptuğunda göstergenin eski hız veya sıcaklık değerini "donmuş" şekilde göstermesi hayati tehlike yaratır.
+Yarış esnasında pilot karmaşık veya yanıltıcı verilerle boğuşamaz. Gösterge paneli yazılımı bir yandan `CAN2` hattından gelen verileri kaçırmadan işlemek, bir yandan da ekran yenileme gecikmelerinin (UI lag) kritik alarmları geciktirmemesini sağlamak zorundadır. Ayrıca bir düğüm sustuğunda göstergenin eski hız veya sıcaklık değerini "donmuş" şekilde göstermesi ciddi güvenlik riskidir.
 
 Bu modüldeki amacımız:
-1. Kokpit ergonomisi ve sürücü arayüzü (Driver Interface) prensiplerini kavramak.
-2. CAN Bus üzerinden gelen telemetri verilerini filtreleyerek ekrana aktarmak.
-3. Kritik hata uyarılarını görsel/işitsel olarak önceliklendirmek ve veri kesintisinde eski bilginin donup kalmasını engelleyen bekçi mekanizmaları kurmak.
+1. Kokpit ergonomisi ve sürücü arayüzü (HMI) veri hiyerarşisini kavramak.
+2. Formula Student kurallarına göre **donanımsal ikaz LED'leri** ile **yazılımsal ekran uyarılarının** sınırını netleştirmek.
+3. `CAN2` üzerinden gelen verileri filtreleyip non-blocking ekran yazılımıyla çizdirmek ve **Stale Data (Eski Veri) koruması** kurmak.
 
 ---
 
-## 📚 1. Sunum Görevi: Dashboard ve Sürücü Arayüzü
+## 📚 1. Sunum Görevi: Dashboard ve Sürücü Arayüzü Yazılımı
 
-Aşağıdaki başlıkları araştırarak profesyonel bir sunum (PDF) hazırlayın:
+Aşağıdaki başlıkları yazılım ve sürücü deneyimi odağında araştırarak profesyonel bir sunum (PDF) hazırlayın:
 
-1. **Dashboard'un Araç İçerisindeki Amacı ve Önemi:**
-   * Bir Formula Student kokpitinde sürücü arayüzünün temel işlevi nedir?
-   * Hangi bilgiler pilota doğrudan gösterilmeli, hangi bilgiler yalnızca arka planda kaydedilmelidir (Data Logging)?
-2. **Görüntülenecek Veriler ve Düzen:**
-   * Hız, Motor/Inverter devri (RPM), Batarya Şarj Seviyesi (SoC), Motor/Batarya Sıcaklıkları, Lap Time ve Sistem Durumu (Ready-to-Drive, Precharge vb.) nasıl konumlandırılmalıdır?
-   * Veri hiyerarşisi nasıl kurulmalıdır?
-3. **Kritik Hata ve Uyarı Yönetimi:**
-   * Kritik alarmlar (Aşırı sıcaklık, yalıtım hatası - IMD, BMS hatası, düşük voltaj) pilota nasıl iletilmelidir?
-   * Renk kodları, ikaz ışıkları ve sesli uyarılar nasıl tasarlanmalıdır?
-4. **CAN Bus Entegrasyonu:**
-   * Dashboard ihtiyaç duyduğu verileri CAN Bus üzerinden nasıl dinler?
-   * CAN ID filtreleme (Mask & Filter) neden önemlidir?
-5. **Haberleşme Kesintisi ve Geçersiz Veri Durumu (Stale Data):**
-   * CAN hattı koptuğunda veya bir sensör sustuğunda arayüz nasıl davranmalıdır?
-   * Eski verinin güncelmiş gibi gösterilmesi nasıl önlenir?
-6. **Örnek Dashboard Tasarımı:**
-   * Takımımızın aracı için hayali veya prototip bir dashboard ekran tasarımı (UI Mockup) hazırlayın. Hangi veriyi neden nereye koyduğunuzu gerekçeleriyle savunun.
+1. **Dashboard'un Araç İçerisindeki Amacı ve Veri Hiyerarşisi:**
+   * Bir Formula Student kokpitinde pilota anlık olarak hangi veriler gösterilmeli, hangi veriler yalnızca arka planda kaydedilmelidir (Data Logging)?
+   * Hız, Motor/Inverter devri (RPM), Batarya Şarj Seviyesi (SoC), Motor/Inverter/Batarya sıcaklıkları ve VCU Durumu (`LV_IDLE`, `PRECHARGE`, `TS_ACTIVE`, `READY_TO_DRIVE`, `FAULT`) ekranda nasıl konumlandırılmalıdır?
+2. **Donanımsal İkaz LED'leri vs. Dijital Ekran Uyarıları (FS Rules 2027):**
+   * **AMS (`EV 5.8.12`), IMD (`EV 6.3.8`) ve TSAL / `"TS off"` (`EV 4.10.9–4.10.10`):** Bu göstergeler neden ekrandaki bir uyarı kutusuyla yetinemez ve kural gereği yazılımdan bağımsız **donanımsal LED** (AMS/IMD kırmızı + latching, `EV 6.1.6`; `"TS off"` yeşil) olmak zorundadır?
+   * **Açılış Lamba Testi (`T 11.9.6`):** Güvenli durumu "yanık" olan SCS göstergelerinin LVMS açılışında `1–3 s` yanma kuralı (TSAL kırmızı hariç, `EV 4.10.11`) nedir?
+   * Dijital ekranda hangi uyarılar (yüksek sıcaklık, düşük SoC, APPS/Fren override, CAN timeout) nasıl önceliklendirilmelidir?
+3. **CAN2 Entegrasyonu ve Yazılım Performansı:**
+   * `Kokpit Info STM32` ihtiyaç duyduğu mesajları `CAN2 (250 kbps)` üzerinden nasıl dinler? Donanımsal **CAN Mask & Filter** kullanmak CPU yükünü neden azaltır?
+   * Ekran çizim işleminin (SPI/UART/I2C OLED/TFT/Nextion) haberleşme alımını bloklamaması için yazılım mimarisi nasıl kurulmalıdır? *(Örn. interrupt/FIFO ile veri alma + belirli FPS ile yalnızca değişen alanları güncelleme — dirty redraw).*
+4. **Eski Veri Koruması (Stale Data Prevention):**
+   * `CAN2` hattı koptuğunda veya `Rear MAIN` / `BMS` düğümü sustuğunda dashboard yazılımı bunu nasıl tespit eder?
+   * Her mesaj/sinyal için bağımsız zaman damgası (`last_rx_ms`) tutarak eski verinin güncelmiş gibi görünmesi nasıl engellenir?
+5. **Örnek Dashboard UI Tasarımı:**
+   * Takımımızın aracı için prototip bir dashboard ekran tasarımı (UI Mockup) hazırlayın. Renk kodlarını, okunabilirlik tercihlerini ve alarm katmanını gerekçeleriyle savunun.
 
 ---
 
-## 🛠️ 2. Proje Çalışması: Dashboard ve Telemetri
+## 🛠️ 2. Proje Çalışması: Dashboard Arayüzü ve Stale Data Koruması
 
-Basit ama kurallara uygun çalışan bir gösterge paneli prototipi geliştirin (Fiziksel OLED / LCD / Nextion ekran veya bilgisayarda Python/Processing/Web/Serial GUI):
+Kurallara uygun çalışan bir gösterge paneli prototipi geliştirin (**STM32F446ZE** üzerinde I2C/SPI OLED / TFT / UART Nextion ekran **veya** STM32F446ZE'den ST-LINK VCP seri portla canlı veri alan PC tabanlı **Python / PyQt / Tkinter / Web** dashboard arayüzü):
 
 ### Proje Adımları
 1. **Veri Akışı Oluşturma:**
-   * Araç verilerini (Hız, Gaz/Fren pedalları, Batarya sıcaklığı, Sistem durumu) simüle eden veya CAN/Seri port üzerinden alan bir veri kaynağı kurun.
-2. **Dashboard Arayüzü Geliştirme:**
-   * Ekran üzerinde en az şu parametreleri dinamik olarak görselleştirin:
-     * Hız (km/h) veya Motor RPM
-     * Pedal Konumu (%)
-     * Araç Durumu (`OFF`, `PRECHARGE`, `READY_TO_DRIVE`, `ERROR`)
-3. **Kritik Hata Uyarı Mekanizması:**
-   * Kritik bir hata sinyali geldiğinde ekranda belirgin bir görsel uyarı (renk değişimi, yanıp sönen ikaz, büyük uyarı kutusu vb.) tetikleyin.
-4. **Eski Veri Koruması (Stale Data Prevention):**
-   * Veri akışı kesildiğinde (Timeout), ekranın son değeri göstermeye devam etmesini engelleyin. Belirli bir süre (ör. 500 ms) veri gelmezse ilgili parametreyi tire (`--`), soru işareti (`??`) veya `DISCONNECTED` durumuna getirin.
+   * Araç telemetrisini (Hız, Pedal %, Batarya SoC %, Motor/Batarya Sıcaklığı, VCU Durumu, Hata Bayrakları) **STM32F446ZE**'nin `bxCAN` alıcısından **veya** STM32F446ZE ST-LINK VCP seri port / sanal simülatör üzerinden alan bir veri akışı kurun.
+2. **Dinamik Dashboard Arayüzü:**
+   * Ekran üzerinde en az şu parametreleri gerçek zamanlı görselleştirin:
+     * Hız (`km/h`) veya Motor RPM
+     * Pedal Konumu (`%`) ve Batarya SoC (`%`)
+     * Motor / Batarya Sıcaklığı (`°C`)
+     * VCU Durumu (`LV_IDLE`, `PRECHARGE`, `TS_ACTIVE`, `READY_TO_DRIVE`, `FAULT`)
+3. **Kritik Hata Uyarı Katmanı:**
+   * Aşırı sıcaklık veya `FAULT` bayrağı geldiğinde normal ekranı baskılayan belirgin bir görsel alarm (renk değişimi, yanıp sönen ikaz veya büyük uyarı bandı) tetikleyin.
+4. **Sinyal Bazlı Eski Veri Koruması (Stale Data Prevention — `T 11.9.4` uyumlu):**
+   * Veri akışı kesildiğinde (en geç `500 ms` içinde yeni paket gelmezse), ekranın son değeri göstermeye devam etmesini engelleyin; ilgili değerleri `--` / `??` yapın ve ekranda net bir `CAN DISCONNECTED / STALE DATA` uyarısı gösterin.
 5. **(Opsiyonel / Tercihen):**
-   * Dashboard'u Modül 2'de yaptığınız CAN alıcı düğümüne bağlayarak gerçek CAN mesajlarıyla çalıştırın.
+   * Dashboard'u Modül 3'te geliştirdiğiniz CAN alıcı düğümüne bağlayarak canlı paketlerle çalıştırın.
 
 ---
 
 ## 📦 Teslimat Yönergesi
 
-Çalışmalarınızı Git üzerinden teslim ederken aşağıdaki standartlara uyun:
+Çalışmalarınızı Git üzerinden **ayrı bir branch** (`modul-4/ad-soyad`) açarak teslim edin:
 
 * **Hedef Klasör:** `Modul-4-Dashboard-ve-Surucu-Arayuzu/submissions/[Ad]-[Soyad]/`
 * **Klasör Örneği:** `Modul-4-Dashboard-ve-Surucu-Arayuzu/submissions/Zuleyha-Nur-Gunes/`
 
 ### Beklenen Dosyalar
-1. `[Ad]-[Soyad]-Dashboard-Sunum.pdf` (Sunum slaytları)
-2. `Dashboard-Yazilimi.ino` (veya `.py`, `.cpp`, `.js` GUI kodu)
-3. `Dashboard-UI-Tasarimi.png` (Ekran tasarımı / arayüz görüntüsü)
-4. `Calisma-Kaniti.png` (veya kısa test raporu `Rapor.md` / ekran kaydı bağlantısı)
+1. `[Ad]-[Soyad]-Dashboard-Sunum.pdf` *(Sunum slaytları — maks. 10 MB)*
+2. `Dashboard-Yazilimi.py` *(veya `.ino` / `.cpp` / `.js` ya da proje alt klasörü)*
+3. `Dashboard-UI-Tasarimi.png` *(Ekran tasarımı / arayüz görüntüsü)*
+4. `Test-Sonuclari-ve-Rapor.md` *(Normal akış, kritik alarm ve 500 ms Stale Data kesinti testinin ekran görüntüleri / GIF bağlantısı)*
 
-> ⚠️ **Hatırlatma:** Klasör ve dosya isimlerinde **BOŞLUK YASAKTIR**. Her kelimenin ilk harfi büyük olmalıdır (`PascalCase-Tireli`).
+> ⚠️ **Hatırlatma:** Klasör ve dosya isimlerinde **BOŞLUK ve TÜRKÇE KARAKTER YASAKTIR**. Her kelimenin ilk harfi büyük olmalıdır (`PascalCase-Tireli`).
