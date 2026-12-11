@@ -1,0 +1,115 @@
+name: Submission Standard Check
+
+on:
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate-submissions:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate naming, size, and structure
+        shell: python
+        run: |
+          import os
+          import re
+          import subprocess
+          import sys
+
+          base_ref = os.environ.get("GITHUB_BASE_REF", "main")
+          diff = subprocess.check_output(
+              ["git", "diff", "--name-only", "--diff-filter=ACMR", "-z", f"origin/{base_ref}...HEAD"]
+          )
+          files = [p.decode("utf-8", errors="surrogateescape") for p in diff.split(b"\x00") if p]
+
+          submission_files = [f for f in files if "/submissions/" in f]
+          if not submission_files:
+              print("No submission files changed in this PR. Skipping submission checks.")
+              sys.exit(0)
+
+          MAX_SIZE_MB = 10
+          FORBIDDEN_EXTS = {".mp4", ".mov", ".avi", ".mkv"}
+          CONJUNCTIONS = {"ve", "ile", "and", "of"}
+          FOLDER_RE = re.compile(r"^[A-Z][a-zA-Z0-9]*(?:-[A-Z][a-zA-Z0-9]*)+$")
+          TOKEN_RE = re.compile(r"^[A-Z0-9][A-Za-z0-9]*$")
+          ALLOWED_SPECIAL_FILES = {"README.md", ".gitkeep"}
+
+          def is_pascal_kebab(name: str) -> bool:
+              tokens = name.split("-")
+              if not tokens or not TOKEN_RE.match(tokens[0]):
+                  return False
+              for tok in tokens[1:]:
+                  if not (TOKEN_RE.match(tok) or tok in CONJUNCTIONS):
+                      return False
+              return True
+
+          errors = []
+
+          for path in submission_files:
+              parts = path.split("/")
+              if len(parts) < 4 or parts[1] != "submissions":
+                  continue
+
+              rel_parts = parts[2:]
+              folder_name = rel_parts[0]
+              file_name = rel_parts[-1]
+
+              # 1. Space check
+              if " " in path:
+                  errors.append(f"[BOSLUK YASAK] '{path}' yolunda bosluk karakteri var.")
+
+              # 2. ASCII-only check (no Turkish characters)
+              if not path.isascii():
+                  errors.append(
+                      f"[TURKCE KARAKTER YASAK] '{path}' yolunda ASCII disi karakter var (c, g, i, o, s, u kullanin)."
+                  )
+
+              # 3. Top-level submission folder format: Ad-Soyad
+              if folder_name != ".gitkeep" and not FOLDER_RE.match(folder_name):
+                  errors.append(
+                      f"[KLASOR ADI] '{folder_name}' -> 'Ad-Soyad' (PascalCase-Tireli, en az iki kelime) formatinda olmali."
+                  )
+
+              # 4. Forbidden video extensions anywhere inside submission
+              _, ext = os.path.splitext(file_name)
+              if ext.lower() in FORBIDDEN_EXTS:
+                  errors.append(
+                      f"[VIDEO YASAK] '{path}' -> Video dosyalari repoya yuklenemez; link veya kisa GIF kullanin."
+                  )
+
+              # 5. Naming check for direct files & top-level project folders inside Ad-Soyad/
+              # (Nested source files like STM32 Core/Src/main.c are allowed as long as ASCII & no spaces)
+              if len(rel_parts) == 2 and file_name not in ALLOWED_SPECIAL_FILES:
+                  stem, _ = os.path.splitext(file_name)
+                  if not is_pascal_kebab(stem):
+                      errors.append(
+                          f"[DOSYA ADI] '{file_name}' -> 'PascalCase-Tireli' formatinda olmali (Orn: Ad-Soyad-Sunum.pdf)."
+                      )
+              elif len(rel_parts) > 2:
+                  sub_folder = rel_parts[1]
+                  if not is_pascal_kebab(sub_folder):
+                      errors.append(
+                          f"[ALT KLASOR ADI] '{sub_folder}' -> 'PascalCase-Tireli' formatinda olmali (Orn: STM32-Projesi)."
+                      )
+
+              # 6. File size check
+              if os.path.isfile(path):
+                  size_mb = os.path.getsize(path) / (1024 * 1024)
+                  if size_mb > MAX_SIZE_MB:
+                      errors.append(
+                          f"[DOSYA BOYUTU] '{path}' ({size_mb:.2f} MB) -> Maksimum {MAX_SIZE_MB} MB limitini asiyor."
+                      )
+
+          if errors:
+              print("Asagidaki standart ihlalleri bulundu:\n")
+              for err in errors:
+                  print(f" - {err}")
+              print("\nLutfen duzeltip ayni branch'e tekrar push yapin (PR otomatik guncellenecektir).")
+              sys.exit(1)
+
+          print(f"{len(submission_files)} teslim dosyasi basariyla dogrulandi.")

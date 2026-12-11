@@ -1,0 +1,50 @@
+# IDE & Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS Generated
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Embedded / STM32 / C-C++ Build Artifacts
+build/
+Debug/
+Release/
+.pio/
+*.o
+*.obj
+*.d
+*.su
+*.cyclo
+*.elf
+*.bin
+*.hex
+*.map
+*.list
+*.out
+*.exe
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node / Web GUI
+node_modules/
+dist/
+
+# Office Temporary Files
+~$*.pptx
+~$*.docx
+~$*.xlsx
+
+# Large Video Files (Link veya kisa GIF kullanin)
+*.mp4
+*.mov
+*.avi
+*.mkv
