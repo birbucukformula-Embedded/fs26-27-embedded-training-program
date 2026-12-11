@@ -1,70 +1,67 @@
 # 🔋 Modül 5: Yerli BMS (AMS) Yazılım Temelleri
 
-Bu modül, elektrikli yarış aracımızın batarya paketini koruyan ve yöneten **Yerli BMS (Formula Student terminolojisinde AMS — Accumulator Management System)** sisteminin **gömülü yazılım** tarafına giriş niteliğindedir. Önce *"BMS yazılımı ne iş yapar?"* temelini oturtur, ardından koruma, durum makinesi, dengeleme, dinamik akım limiti ve çift CAN haberleşme mantığını uygulamaya döker.
+Bu modül, elektrikli aracımızın batarya paketini koruyan **Yerli BMS (FS kurallarında AMS — Accumulator Management System)** sisteminin **yazılım tarafına** giriş niteliğindedir. Önce *"BMS nedir ve yazılımı ne iş yapar?"* temelini öğretir, ardından koruma, durum makinesi, dengeleme ve akım kısma mantığını basit bir simülasyonla uygulatır.
 
 ---
 
 ## 🎯 Vizyon ve Amaç
-Batarya paketi aracın en pahalı ve güvenlik açısından en kritik bileşenidir. Donanım ekibi voltaj/sıcaklık ölçüm kartlarını ve izolasyon katmanını hazırlarken, **yazılım ekibi** bu verileri sürekli doğrulamak, sınır aşımlarında milisaniyeler içinde koruma kararı vermek, hücreleri dengede tutmak ve **DTI 550HV** inverter'a anlık güç/akım limitlerini iletmekle sorumludur.
+Batarya paketi aracın en hassas ve güvenlik açısından en kritik parçasıdır. Donanım ekibi ölçüm kartlarını ve izolasyonu tasarlarken, **yazılım ekibi** hücre voltajlarını ve sıcaklıklarını sürekli denetler, tehlike anında koruma çıkışı verir, hücreleri dengeler ve motor sürücüye (`DTI 550HV`) ne kadar akım çekebileceğini bildirir.
 
 Bu modüldeki amacımız:
-1. BMS (AMS) yazılımının temel görevlerini ve resmi **[FS Rules 2027 v1.1](https://www.formulastudent.de/fileadmin/user_upload/all/2027/rules/FS_Rules_2027_v1.1.pdf)** (`EV 5.8`, `EV 6.1`, `EV 7.1–7.2`) yazılım gereksinimlerini öğrenmek.
-2. Hücre voltajı/sıcaklık doğrulama, **voltage-sag debounce (`EV 5.8.10`: voltaj/akım `≤ 500 ms`, sıcaklık `≤ 1 s`)**, **BMS Durum Makinesi (FSM)** ve **latching fault** mantığını kavramak.
-3. **SoC tahmini**, **pasif balancing** ve **dinamik akım kısma (DCL — Derating)** algoritmalarını donanımdan bağımsız bir yazılım simülasyonuyla kodlayıp test etmek.
+1. BMS yazılımının ne işe yaradığını ve resmi **[FS Rules 2027 v1.1](https://www.formulastudent.de/fileadmin/user_upload/all/2027/rules/FS_Rules_2027_v1.1.pdf)** (`EV 5.8`) temel kurallarını öğrenmek.
+2. Hücre voltaj/sıcaklık korumasını, anlık voltaj çökmesi filtresini (debounce) ve **BMS Durum Makinesini** kavramak.
+3. **SoC (Doluluk)**, **hücre dengeleme (Balancing)** ve **kademeli akım kısma (Derating)** algoritmalarını yazılımda simüle etmek.
 
 ---
 
-## 📚 1. Sunum Görevi: BMS (AMS) Yazılım Mimarisi ve Algoritmaları
+## 📚 1. Sunum Görevi: BMS (AMS) Yazılımı ve Temel Kavramlar
 
-Aşağıdaki başlıkları **gömülü yazılım** odağıyla araştırarak profesyonel bir sunum (PDF) hazırlayın:
+Aşağıdaki başlıkları **gömülü yazılım** odağıyla araştırarak anlaşılır bir sunum (PDF) hazırlayın:
 
-1. **BMS (AMS) Yazılımı Ne İş Yapar ve FS Rules 2027 (`EV 5.8`, `EV 6.1`, `EV 7.2`):**
-   * Lityum-iyon / LiPo hücrelerin güvenli çalışma sınırları (Over-Voltage, Under-Voltage, Over-Temperature `≤ 60 °C` `EV 5.8.4`, Over-Current `≤ 500 A` / `80 kW` `EV 2.2`) ve termal kaçak riski.
-   * `EV 5.8.1` ve `EV 5.8.3`'e göre AMS ne zaman ve neleri kesintisiz izlemek zorundadır? *(LVS aktifken veya şarjda `EV 7.1.6`; tüm hücre voltajları, TS akımı ve lityum hücrelerde en az **%30** eşit dağılımlı hücre sıcaklığı).*
-   * **`EV 5.8.10` Tepki Süreleri:** Kritik sınır aşıldığında AMS'nin SDC'yi en geç kaç ms içinde açması zorunludur? *(Voltaj ve akım için **`500 ms`**, sıcaklık için **`1 s`**).*
-   * **Open-Wire, Latching ve İzleme Arayüzü:** Ölçüm bağlantısı koparsa SDC açma (`EV 5.8.13`), AMS/IMD kaynaklı SDC kilidinin yalnızca araç başında sürücü olmayan kişi tarafından resetlenmesi (`EV 6.1.6`), kokpitte kırmızı `"AMS"` LED'i (`EV 5.8.12`) ve tüm değerlerin tek bir arayüzde (örn. laptop bağlantısıyla) görüntülenebilmesi zorunluluğu (`EV 5.8.15`).
-2. **Veri Okuma, Doğrulama ve Hata Filtreleme (Yazılım Tarafı):**
-   * Hücre ölçüm entegresinden (AFE) veya NTC'lerden gelen ham verilerin yazılımda birimlendirilmesi ve veri bütünlüğü doğrulaması (**CRC / PEC**).
-   * **Open-Wire (Kablo Kopması) Tespiti:** Yazılım gerçek bir düşük voltaj ile kopuk ölçüm hattını nasıl ayırt eder?
-   * **Voltage Sag & Debounce:** Araç tam gazda yüksek akım çekerken oluşan anlık voltaj çökmesinin yanlışlıkla Under-Voltage hatası tetiklememesi için debounce zamanlayıcısı nasıl tasarlanır?
-3. **BMS Durum Makinesi (FSM) ve Watchdog:**
-   * Tipik bir BMS yazılım durum makinesi (`INIT → IDLE → ACTIVE/DRIVE → CHARGING → BALANCING → FAULT`) nasıl kurgulanır?
-   * MCU yazılımı kilitlenirse sistemin güvenli kalması için **Watchdog / Heartbeat** mantığı nasıl çalışır?
-4. **Temel BMS Yazılım Algoritmaları:**
-   * **SoC (State of Charge) Tahmini:** Açık Devre Voltajı (**OCV** lookup table) neden yük altında tek başına yanılır? **Coulomb Counting** (akım integrasyonu) nasıl çalışır ve drift (kayma) hatası nasıl düzeltilir?
-   * **Hücre Dengeleme (Cell Balancing):** Pasif vs. Aktif dengeleme farkı nedir? Yazılım voltaj ölçümü yaparken balans komutunu neden geçici olarak durdurmalıdır?
-   * **Dinamik Akım Limiti (DCL / CCL — Derating):** En düşük hücre voltajı veya en yüksek sıcaklık sınıra yaklaştığında aracı pistte aniden kapatmak yerine **DTI 550HV** inverter'a gönderilen maksimum akım limiti yazılımda nasıl kademeli düşürülür?
-5. **Çift CAN Veri Dağıtımı ve Kalıcı Hata Kaydı (Blackbox):**
-   * Takım mimarimizde BMS neden çift CAN portludur?
-     * **CAN1 (500 kbps — Kritik):** Sadece özet ve kontrol verileri (Pack V/I, Min/Max Hücre V, Max Temp, DCL/CCL, Fault Flags).
-     * **CAN2 (250 kbps — Telemetri):** Tüm hücre voltajlarının ve sıcaklıkların **CAN Multiplexing** ile sıralı paketlenmesi.
-   * Araç pistte kapandığında arıza sebebini bulabilmek için son hata kodu ve anlık min/max değerler kalıcı belleğe (Flash/EEPROM) nasıl loglanır?
+1. **BMS (AMS) Nedir ve Temel FS Rules 2027 Kuralları (`EV 5.8`):**
+   * Lityum batarya hücreleri neden aşırı şarj (Over-Voltage), aşırı deşarj (Under-Voltage) ve aşırı ısınmadan (`> 60 °C`, `EV 5.8.4`) korunmak zorundadır?
+   * `EV 5.8.3`'e göre AMS hangi büyüklükleri sürekli izlemek zorundadır? *(Tüm hücre voltajları, toplam akım ve hücrelerin en az **%30'unun** sıcaklığı).*
+   * **`EV 5.8.10` Tepki Süreleri:** Sınır aşıldığında AMS'nin `SDC`'yi en geç kaç ms içinde açması gerekir? *(Voltaj ve akım için **`500 ms`**, sıcaklık için **`1 s`**).*
+   * Kablo/sensör kopmasında `SDC` açılması (`EV 5.8.13`), hatanın kilitlenip sadece araç başında manuel resetlenmesi (`EV 6.1.6`) ve tüm verilerin bir laptop ekranında görüntülenebilmesi (`EV 5.8.15`) ne demektir?
+2. **Veri Doğrulama ve Anlık Voltaj Çökmesi (Voltage Sag):**
+   * Araç aniden tam gaz verdiğinde hücre voltajı kısa süreliğine düşer (**Voltage Sag**). Yazılım bu anlık düşüşte aracı yanlışlıkla kapatmamak için **debounce (bekleme filtresi)** süresini nasıl seçer (`EV 5.8.10` sınırını aşmadan)?
+   * Ölçüm hattı koptuğunda (Open-Wire) yazılım bunu normal düşük voltajdan nasıl ayırt eder?
+3. **BMS Durum Makinesi (FSM):**
+   * Bir BMS yazılımı hangi temel durumlar arasında geçiş yapar? (`INIT → IDLE → DRIVE → CHARGING → BALANCING → FAULT`).
+   * BMS yazılımı kilitlenirse aracın güvende kalması için **Watchdog** mantığı ne işe yarar?
+4. **Temel BMS Algoritmaları (Kavramsal Düzey):**
+   * **SoC (Batarya Doluluğu %):** Sadece voltaja bakarak doluluk ölçmek neden yük altında yanılır? Akımı zamanla toplayarak ölçme (**Coulomb Counting**) nasıl çalışır?
+   * **Hücre Dengeleme (Balancing):** Hücreler arasındaki voltaj farkı neden giderilir? Pasif ve aktif dengeleme arasındaki fark nedir? Voltaj okunurken dengeleme neden kısa süre durdurulur?
+   * **Kademeli Akım Kısma (DCL / Derating):** Batarya bitmeye veya ısınmaya yaklaştığında aracı bir anda durdurmak yerine motor sürücüye (`DTI 550HV`) gönderilen maksimum akım limiti nasıl yumuşakça azaltılır?
+5. **Çift CAN Veri Dağıtımı ve Hata Kaydı:**
+   * Takım mimarimizde BMS neden **CAN1**'den sadece kritik özet ve akım limitini, **CAN2**'den ise tüm hücre voltajlarını ve sıcaklıklarını yollar?
+   * Araç pistte durduğunda *"hangi hücre yüzünden kapandı?"* sorusunu cevaplamak için son hata bilgisinin kalıcı hafızaya kaydedilmesi neden önemlidir?
 
 ---
 
 ## 🛠️ 2. Proje Çalışması: BMS İzleme, Koruma ve Dengeleme Simülasyonu
 
-Tercihen **STM32F446ZE (NUCLEO-F446ZE + STM32CubeIDE / HAL C + ST-LINK VCP)** üzerinde çalışan (veya evde PC'de **C / C++ / Python** ile geliştirilip karta taşınabilen) modüler bir BMS yazılım çekirdeği geliştirin:
+**STM32F446ZE (STM32CubeIDE / C)** üzerinde veya evde bilgisayarda (**C / C++ / Python**) çalışan modüler bir BMS yazılım simülasyonu yazın:
 
 ### Proje Adımları
 1. **Sanal Batarya Paketi:**
-   * En az **12 seri hücre voltajı** (`cell_v[12]`) ve **4 NTC sıcaklığı** (`cell_t[4]`) tutan bir veri yapısı (`struct`) oluşturun.
-   * Normal sürüş ve arıza senaryolarını test edebilmek için değerleri fonksiyonlarla veya seri port/konsol üzerinden değiştirebilir hale getirin.
-2. **Paket Özeti Hesaplama:**
-   * Her döngüde `Min V`, `Max V`, `Delta V (Max - Min)`, `Pack V` (toplam voltaj) ve `Max Temp` değerlerini hesaplayın.
-3. **Hata Tespiti, Debounce (`EV 5.8.10` uyumlu) ve Latching SDC Koruması:**
-   * Aşağıdaki limitleri non-blocking zamanlayıcıyla (`HAL_GetTick()` / Timer — `HAL_Delay()` yasak) denetleyin (debounce süreleri kural tavanı altında kalmalıdır — örn. voltaj için `200 ms < 500 ms`, sıcaklık için `500 ms < 1000 ms`):
-     * **Over-Voltage:** Herhangi bir hücre `> 4.20 V`
-     * **Under-Voltage:** Herhangi bir hücre `< 2.80 V`
-     * **Over-Temperature (`EV 5.8.4`):** Herhangi bir NTC `> 60.0 °C`
-     * **Open-Wire / Sensör Hatası (`EV 5.8.13`):** Herhangi bir hücre `<= 0.10 V` veya `>= 5.00 V` (ya da NTC aralık dışı)
-   * Debounce süresi dolduğunda `FAULT` durumuna geçin, `SDC_OK = false` (`SDC_OPEN`) üretin ve **harici manuel reset (`EV 6.1.6`) + tüm değerler normale dönmeden** hatadan çıkmayın (Latching).
-4. **Pasif Balancing Karar Algoritması:**
-   * Sistem hatasızken ve `Delta V > 20 mV` ise, en düşük hücreden eşik kadar yüksek olan hücreleri seçip bir **`balancing_mask`** (bitmask, örn. `0b000010000100`) üretin.
-5. **Dinamik Akım Limiti (DCL — Derating) Fonksiyonu:**
-   * En düşük hücre voltajı `3.20 V` altına düştükçe veya en yüksek sıcaklık `50 °C` üstüne çıktıkça izin verilen maksimum deşarj akımını (örn. `100 A`'den `0 A`'e) kademeli azaltan bir fonksiyon yazın.
-6. **(Opsiyonel / İleri Seviye — STM32F446ZE Çift bxCAN):**
-   * 12 hücre voltajını `uint16_t` (`mV`) formatında **CAN Multiplexing** ile `CAN2` 8-byte çerçevelerine (her frame'de 1 byte `mux_id` + 3 hücre = 7 byte), kritik özet ve `DCL` limitini `CAN1` çerçevesine paketleyin (`CAN_MODE_LOOPBACK` ile tek NUCLEO-F446ZE üzerinde bile test edilebilir) **veya** basit **Coulomb Counting** ile SoC (%) takibi ekleyin.
+   * **12 hücre voltajı** (`cell_v[12]`) ve **4 sıcaklık değeri** (`cell_t[4]`) tutan bir veri yapısı (`struct`) oluşturun.
+   * Normal çalışma ve arıza senaryolarını test edebilmek için bu değerleri kolayca değiştirebilin.
+2. **Özet Hesaplama:**
+   * Her döngüde `Min Voltaj`, `Max Voltaj`, `Voltaj Farkı (Delta V)`, `Toplam Voltaj` ve `Max Sıcaklık` değerlerini hesaplayın.
+3. **Koruma, Debounce (`EV 5.8.10` uyumlu) ve Hata Kilidi (Latching):**
+   * `HAL_Delay()` kullanmadan (`HAL_GetTick()` veya zaman sayacıyla) şu sınırları denetleyin *(voltaj için `200 ms < 500 ms`, sıcaklık için `500 ms < 1000 ms` debounce)*:
+     * **Aşırı Voltaj:** Herhangi bir hücre `> 4.20 V`
+     * **Düşük Voltaj:** Herhangi bir hücre `< 2.80 V`
+     * **Aşırı Sıcaklık (`EV 5.8.4`):** Herhangi bir sensör `> 60.0 °C`
+     * **Kablo Kopması (`EV 5.8.13`):** Herhangi bir hücre `<= 0.10 V` veya `>= 5.00 V`
+   * Hata süresi dolduğunda `FAULT` durumuna geçin (`SDC_OPEN`) ve **manuel reset + tüm değerler normale dönmeden** hatadan çıkmayın.
+4. **Basit Dengeleme Kararı (Pasif Balancing):**
+   * Hata yokken en yüksek ve en düşük hücre farkı `> 20 mV` ise, fazla dolu hücreleri seçen bir `balancing_mask` (ör. `0b000010000100`) üretin.
+5. **Kademeli Akım Kısma (DCL):**
+   * En düşük hücre voltajı `3.20 V` altına indikçe veya sıcaklık `50 °C` üstüne çıktıkça izin verilen maksimum akımı (ör. `100 A → 0 A`) kademeli azaltan basit bir fonksiyon yazın.
+6. **(Opsiyonel / İleri Seviye):**
+   * 12 hücre voltajını **CAN Multiplexing** ile 8-byte CAN mesajlarına paketleyin (tek **NUCLEO-F446ZE** üzerinde `CAN_MODE_LOOPBACK` ile test edilebilir) **veya** basit **Coulomb Counting** ile `SoC (%)` takibi ekleyin.
 
 ---
 
@@ -77,8 +74,8 @@ Tercihen **STM32F446ZE (NUCLEO-F446ZE + STM32CubeIDE / HAL C + ST-LINK VCP)** ü
 
 ### Beklenen Dosyalar
 1. `[Ad]-[Soyad]-BMS-Sunum.pdf` *(Sunum slaytları — maks. 10 MB)*
-2. `BMS-Koruma-Simulasyonu.c` *(veya `.cpp` / `.py` / `.ino` ya da proje alt klasörü)*
-3. `BMS-Yazilim-Mimarisi.png` *(BMS FSM + Çift CAN veri akış diyagramı)*
-4. `BMS-Test-Senaryolari.md` *(Normal, Voltage Sag debounce, OV, UV, OT, Open-Wire, Balancing ve DCL test çıktıları)*
+2. `BMS-Koruma-Simulasyonu.c` *(veya `STM32-Projesi/` / `.cpp` / `.py`)*
+3. `BMS-Yazilim-Mimarisi.png` *(BMS durum makinesi ve veri akış şeması)*
+4. `BMS-Test-Senaryolari.md` *(Normal, Voltage Sag, OV/UV/OT, Kablo Kopması, Dengeleme ve DCL test çıktıları)*
 
 > ⚠️ **Hatırlatma:** Klasör ve dosya isimlerinde **BOŞLUK ve TÜRKÇE KARAKTER YASAKTIR**. Her kelimenin ilk harfi büyük olmalıdır (`PascalCase-Tireli`).
