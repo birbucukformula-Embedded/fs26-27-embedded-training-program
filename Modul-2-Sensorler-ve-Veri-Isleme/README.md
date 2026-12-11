@@ -1,77 +1,51 @@
 # ⚙️ Modül 2: Sensörler, Mikrodenetleyiciler ve Veri İşleme
 
-Bu modül, Modül 1'de öğrendiğimiz güvenlik mantığını **gerçek sensör verisi ve mikrodenetleyici yazılımıyla** birleştirir. Kartımızın (**STM32F446ZE**) temel özelliklerini, analog/dijital sensör okumayı, gürültü filtrelemeyi ve kablo kopması tespitini kapsar.
+## 🎯 Bu Modülde Görevin Ne?
+1. Mikrodenetleyici yazılım temelleri, analog/dijital sensör okuma ve filtreleme yöntemlerini araştırıp bir **sunum (PDF)** hazırlamak.
+2. **STM32F446ZE** üzerinde bir potansiyometre (sensör) okuyup filtreleyen ve kablo kopmasını yakalayan bir **uygulama** geliştirmek.
 
 ---
 
-## 🎯 Vizyon ve Amaç
-Yarış aracındaki pedal, fren basıncı, tekerlek hızı ve sıcaklık sensörlerinden gelen ham veriler elektriksel gürültü içerir ve doğrudan kullanılmaya uygun değildir. Ayrıca bir sensör kablosu koptuğunda yazılımın bunu hemen fark etmesi gerekir.
+## 📚 1. Sunum Görevi (Araştırma Başlıkları)
 
-Bu modüldeki amacımız:
-1. Mikrodenetleyici yazılım temellerini (Zamanlayıcı, Kesme, ADC ve bloklamayan kod yazma) öğrenmek.
-2. Ham sensör değerini anlamlı fiziksel birime (voltaj, yüzde, hız, sıcaklık) çevirip dijital filtrelerle kararlı hale getirmek.
-3. Sensör kopması veya kısa devre durumlarını yazılımda güvenli biçimde yakalamak.
+Aşağıdaki konuları araştırarak kısa ve anlaşılır bir sunum hazırlayın:
 
----
-
-## 📚 1. Sunum Görevi: Sensörler ve Mikrodenetleyici Yazılım Temelleri
-
-Aşağıdaki başlıkları araştırarak anlaşılır bir sunum (PDF) hazırlayın:
-
-1. **Mikrodenetleyici (MCU) Temelleri:**
-   * Mikrodenetleyici nedir, bilgisayardaki işlemciden (CPU) farkı nedir?
-   * Saat hızı (Clock), **Kesme (Interrupt)** ve **Zamanlayıcı (Timer)** yazılımda ne işe yarar?
-   * `HAL_Delay()` / `delay()` ile programı durdurmak yerine neden **bloklamayan (non-blocking)** zamanlama (`HAL_GetTick()` / Timer) kullanırız?
-2. **Analog Sensör Okuma (ADC) ve Kablo Kopması Tespiti:**
-   * ADC nedir? **STM32F446ZE**'nin **12-bit ADC (`0–4095`)** çözünürlüğü ve **3.3 V** çalışma voltajı ne anlama gelir?
-   * Ham ADC sayısı yazılımda nasıl voltaja ve `%0–100` pedal/basınç değerine çevrilir?
-   * **Güvenlik Bandı (`T 11.8.6`, `T 11.9.2`):** Gaz pedalı ve fren sensörleri neden tam `0V` ile besleme voltajı arasında değil de alt ve üstten küçük bir pay bırakılarak (örneğin 5V sistemde `0.5V–4.5V`, 3.3V sistemde `0.33V–2.97V`) çalıştırılır? Yazılım kablo kopması ile kısa devreyi bu sayede nasıl anlar?
-3. **Dijital Pinler (GPIO), PWM ve Tekerlek Hızı:**
-   * Pull-up / Pull-down direnci nedir, boşta bırakılan (floating) pin neden sorun çıkarır?
-   * **Tekerlek Hız Sensörü:** Dönen tekerlekten gelen darbeler (pulse) sayılarak RPM ve `km/h` nasıl hesaplanır? Araç durduğunda (yeni darbe gelmediğinde) hızın ekranda donmaması için ne yapılır?
-   * **PWM:** Dijital bir pinle fan veya pompa hızı nasıl kontrol edilir?
-4. **Sıcaklık ve Batarya Voltajı Okuma:**
-   * **NTC Sıcaklık Sensörü:** Direnci sıcaklıkla doğrusal değişmeyen bir NTC'nin değeri yazılımda nasıl sıcaklığa (`°C`) çevrilir? (Tablo / Lookup Table mantığı).
-   * **LV Batarya Voltajı (`T 11.7.7`):** Yüksek voltajı kartın okuyabileceği `3.3 V` sınırına indirdikten sonra yazılımda gerçek voltaja nasıl geri ölçekleriz?
-5. **Gürültü ve Dijital Filtreleme:**
-   * Ham ADC verisi neden dalgalı gelir?
-   * **Hareketli Ortalama (Moving Average)**, **Üstel Filtre (EMA)** ve **Medyan Filtre** nasıl çalışır? Fazla filtreleme yaparsak sistem neden yavaşlar (gecikme / latency)?
+1. **Mikrodenetleyici Temelleri:**
+   * Mikrodenetleyici nedir, ne işe yarar? Saat hızı, Kesme (Interrupt) ve Zamanlayıcı (Timer) kavramları ne anlama gelir?
+   * Neden `HAL_Delay()` / `delay()` yerine programı dondurmayan (non-blocking) zamanlama kullanırız?
+2. **Analog Sensör Okuma (ADC) ve Kablo Kopması:**
+   * ADC çözünürlüğü (ör. STM32'de 12-bit) ve referans voltajı (`3.3 V`) nedir? Ham ADC değeri voltaja ve `%0–100` değerine nasıl çevrilir?
+   * Yarış aracındaki pedal/basınç sensörleri neden alt ve üstten güvenlik payı bırakılarak (ör. `0.5V–4.5V`) çalıştırılır? Yazılım kablo kopması ve kısa devreyi nasıl ayırt eder?
+3. **Dijital Pinler, Hız ve Sıcaklık Sensörleri:**
+   * Pull-up / Pull-down direnci nedir?
+   * Tekerlek hız sensöründen gelen darbelerle hız (RPM / km/h) nasıl hesaplanır ve araç durduğunda hızın donmaması nasıl sağlanır?
+   * NTC sıcaklık sensörü ve PWM çıkışı kısaca nasıl çalışır?
+4. **Gürültü ve Dijital Filtreleme:**
+   * Ham sensör verisi neden dalgalıdır?
+   * **Hareketli Ortalama (Moving Average)**, **Üstel Filtre (EMA)** ve **Medyan Filtre** arasındaki temel farklar nelerdir?
 
 ---
 
-## 🛠️ 2. Proje Çalışması: Sensör Okuma, Filtreleme ve Hata Tespiti
+## 🛠️ 2. Proje Görevi (Ne Yapacaksın?)
 
-Uygulamayı tercihen takım kartımız **STM32F446ZE (NUCLEO-F446ZE + STM32CubeIDE)** üzerinde yapın *(evde kartı olmayan üyeler başlangıç prototipini Wokwi / C simülasyonunda geliştirip atölyede karta aktarabilir)*:
+**Hedef:** Analog bir sensörden düzenli veri okumak, dijital filtre uygulamak ve sınır dışı/kablo kopması durumunu tespit etmek.  
+**Platform:** **STM32F446ZE (NUCLEO-F446ZE + STM32CubeIDE)** *(evde kart yoksa Wokwi / C simülasyonu)*.
 
-> ⚡ **Kart Güvenliği:** STM32F446ZE pinleri **3.3 V** ile çalışır. Potansiyometreyi mutlaka kartın **3.3V** ve **GND** pinlerine bağlayın; ADC pinine doğrudan **5V vermeyin**.
+> ⚡ **Kart Uyarısı:** STM32F446ZE pinleri **3.3 V** ile çalışır. Potansiyometreyi yalnızca `3.3V` ve `GND`'ye bağla, ADC pinine `5V` verme.
 
-### Proje Adımları
-1. **Sensör Bağlantısı ve Düzenli Okuma:**
-   * Bir potansiyometreyi kartın `3.3V`–`GND` pinlerine ve bir ADC girişine (örn. `PA0`) bağlayın.
-   * Sensörü `HAL_Delay()` kullanmadan her `10 ms`'de bir (`100 Hz`) okuyun.
-2. **Voltaj Dönüşümü ve Kablo Kopması (SCS) Tespiti:**
-   * 12-bit ham ADC değerini (`0–4095`) voltaja çevirin (`V = raw * 3.3f / 4095.0f`).
-   * Geçerli çalışma bandını **`0.33V–2.97V`** kabul edin ve bunu `%0–100` pedal değerine çevirin.
-   * Değer **`< 0.16V`** (kablo kopması/GND kısa devre) veya **`> 3.13V`** (besleme kısa devresi) olursa seri porta `[ERROR] SCS Out of Range!` yazdırıp çıkışı güvenli değere (`0%`) çekin.
-3. **Filtreleme Uygulaması:**
-   * Ham veri üzerine **Moving Average** (ör. son 10 örnek) veya **EMA** filtresi uygulayın.
-   * Ham değer ile filtrelenmiş değeri seri portta yan yana yazdırıp farkı gözlemleyin.
-4. **(Opsiyonel / Ek Görev — Tekerlek Hızı):**
-   * Kart üzerindeki kullanıcı butonunu (`PC13`) veya bir darbe sinyalini kesme (Interrupt) ile okuyup basit bir RPM hesabı yapın; `500 ms` darbe gelmezse hızı `0` yapın.
+### Yapılacaklar
+1. **Düzenli Veri Oku:** Bir potansiyometreyi ADC pinine bağla ve `HAL_Delay()` kullanmadan sabit aralıkla (ör. `10 ms`) oku.
+2. **Ölçekle ve Hata Yakala:** Ham ADC verisini voltaja ve `%0–100` aralığına çevir. Alt ve üst sınırda kendi belirleyeceğin güvenlik marjının dışına çıkıldığında (kablo kopması / kısa devre simülasyonu) seri porta hata uyarısı yazdır ve çıkışı `0%` yap.
+3. **Filtre Uygula:** Ham veri üzerine seçtiğin bir dijital filtreyi (Moving Average veya EMA) uygula.
+4. **Karşılaştır ve Raporla:** Ham veri ile filtrelenmiş veriyi seri portta (veya grafik/plotter üzerinde) karşılaştır; hata durumunun çalıştığını kanıtla.
+5. *(Opsiyonel):* Bir buton veya kare dalga ile kesme (Interrupt) kullanarak basit hız/RPM sayacı ekle.
 
 ---
 
-## 📦 Teslimat Yönergesi
+## 📦 Teslim Edilecek Dosyalar
 
-Çalışmalarınızı Git üzerinden **ayrı bir branch** (`modul-2/ad-soyad`) açarak teslim edin:
-
-* **Hedef Klasör:** `Modul-2-Sensorler-ve-Veri-Isleme/submissions/[Ad]-[Soyad]/`
-* **Klasör Örneği:** `Modul-2-Sensorler-ve-Veri-Isleme/submissions/Zuleyha-Nur-Gunes/`
-
-### Beklenen Dosyalar
-1. `[Ad]-[Soyad]-Sensorler-Sunum.pdf` *(Sunum slaytları — maks. 10 MB)*
-2. `Sensor-Okuma-Filtreleme.c` *(veya `STM32-Projesi/` alt klasörü / `.cpp` / `.ino` kaynak kodu)*
+* **Klasör:** `Modul-2-Sensorler-ve-Veri-Isleme/submissions/[Ad]-[Soyad]/` *(Branch: `modul-2/ad-soyad`)*
+1. `[Ad]-[Soyad]-Sensorler-Sunum.pdf`
+2. `Sensor-Okuma-Filtreleme.c` *(veya `STM32-Projesi/` / `.cpp` / `.ino`)*
 3. `Devre-Semasi.png` *(Bağlantı görüntüsü veya sade şema)*
-4. `Test-Sonuclari-ve-Rapor.md` *(Ham vs. filtrelenmiş veri çıktısı ve SCS hata testi kanıtı)*
-
-> ⚠️ **Hatırlatma:** Klasör ve dosya isimlerinde **BOŞLUK ve TÜRKÇE KARAKTER YASAKTIR**. Her kelimenin ilk harfi büyük olmalıdır (`PascalCase-Tireli`).
+4. `Test-Sonuclari-ve-Rapor.md` *(Ham vs. filtrelenmiş veri ve hata testi çıktıları)*
